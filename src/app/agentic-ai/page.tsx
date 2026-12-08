@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ArrowRight, Bot } from "lucide-react";
 
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
@@ -16,8 +15,11 @@ export default function AgenticAIPage() {
           </p>
         </div>
 
-        <Link
-          href="/agentic-ai/industrial-suite"
+        {/* /industrial-suite/* is a proxy route handler, not a Next page: it needs a
+            full same-tab document navigation, which <Link> would not do. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a
+          href="/industrial-suite/login"
           className="group block max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 transition hover:border-blue-500 hover:bg-slate-800"
         >
           <div className="mb-5 flex items-center justify-between">
@@ -37,7 +39,7 @@ export default function AgenticAIPage() {
             Open Industrial Suite
             <ArrowRight size={16} className="transition group-hover:translate-x-1" />
           </span>
-        </Link>
+        </a>
       </DashboardLayout>
     </ProtectedRoute>
   );

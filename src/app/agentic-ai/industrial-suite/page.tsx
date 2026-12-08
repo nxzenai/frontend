@@ -3,15 +3,17 @@ import { ArrowRight, Boxes, Bot, BrainCircuit, ClipboardCheck, Eye, Wrench } fro
 
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
-import { industrialSuiteUrl } from "@/lib/industrialSuiteConfig";
+import { INDUSTRIAL_SUITE_PUBLIC_PATH } from "@/lib/industrialSuiteConfig";
 
+// Routes come from the Industrial Suite gateway (portal.py PRODUCT_CONFIG); the
+// trailing slash is required upstream.
 const tools = [
-  ["DocFlow", "Intelligent industrial document and workflow processing.", ClipboardCheck],
-  ["Industrial Copilot", "AI assistant for industrial operations and decision support.", Bot],
-  ["InventoryIQ", "Inventory intelligence, stock tracking and operational insights.", Boxes],
-  ["QualityVision", "AI-powered quality inspection and visual intelligence.", Eye],
-  ["Industrial Knowledge Assistant", "Ask questions across industrial knowledge and documentation.", BrainCircuit],
-  ["Predictive Maintenance", "Equipment health monitoring and maintenance intelligence.", Wrench],
+  ["DocFlow", "Intelligent industrial document and workflow processing.", ClipboardCheck, "docflow/"],
+  ["Industrial Copilot", "AI assistant for industrial operations and decision support.", Bot, "copilot/"],
+  ["InventoryIQ", "Inventory intelligence, stock tracking and operational insights.", Boxes, "inventory/"],
+  ["QualityVision", "AI-powered quality inspection and visual intelligence.", Eye, "quality/"],
+  ["Energy Intelligence", "Meter intervals, demand, estimated cost and operational energy actions.", BrainCircuit, "energy/"],
+  ["Predictive Maintenance", "Equipment health monitoring and maintenance intelligence.", Wrench, "maintenance/"],
 ] as const;
 
 export default function IndustrialSuitePage() {
@@ -30,9 +32,7 @@ export default function IndustrialSuitePage() {
           </div>
 
           <a
-            href={industrialSuiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={`${INDUSTRIAL_SUITE_PUBLIC_PATH}/login`}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
           >
             Open Industrial Suite
@@ -41,7 +41,7 @@ export default function IndustrialSuitePage() {
         </div>
 
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {tools.map(([title, description, Icon]) => (
+          {tools.map(([title, description, Icon, route]) => (
             <article
               key={title}
               className="group rounded-2xl border border-slate-800 bg-slate-900 p-6 transition hover:border-blue-500 hover:bg-slate-800"
@@ -52,9 +52,7 @@ export default function IndustrialSuitePage() {
               <h2 className="text-lg font-semibold text-white">{title}</h2>
               <p className="mt-2 min-h-14 text-sm text-slate-400">{description}</p>
               <a
-                href={industrialSuiteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={`${INDUSTRIAL_SUITE_PUBLIC_PATH}/${route}`}
                 className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-blue-300 hover:text-blue-200"
               >
                 Open Tool
