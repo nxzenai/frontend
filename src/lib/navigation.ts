@@ -112,11 +112,10 @@ export const NAVIGATION: NavigationItem[] = [
 
   {
     title: "Agentic AI",
-    href: "#",
+    href: "/agentic-ai",
     icon: Bot,
     permission: "agentic_ai",
     section: "labs",
-    comingSoon: true,
   },
 
   {
