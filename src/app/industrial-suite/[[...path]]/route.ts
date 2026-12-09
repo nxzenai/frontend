@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getIndustrialSuiteUpstream } from "@/lib/industrialSuiteConfig";
+import { getIndustrialSuiteBackendBase } from "@/lib/industrialSuiteConfig";
 import {
   mapRequestCookies,
   PREFIX,
@@ -48,58 +48,51 @@ const RESPONSE_HEADERS_TO_DROP = new Set([
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
-function upstreamRequestHeaders(request: NextRequest, upstreamUrl: URL): Headers {
+function upstreamRequestHeaders(request: NextRequest, backendUrl: URL): Headers {
   const headers = new Headers();
   request.headers.forEach((value, key) => {
     if (!REQUEST_HEADERS_TO_DROP.has(key.toLowerCase())) headers.set(key, value);
   });
-  headers.set("host", upstreamUrl.host);
+  headers.set("host", backendUrl.host);
 
   const cookies = mapRequestCookies(request.headers.get("cookie"));
   if (cookies) headers.set("cookie", cookies);
 
-  // portal.py rejects state-changing product requests whose Origin differs from
-  // its own scheme://host, so a same-origin AI Studio Origin is mapped to the
-  // upstream origin. Cross-site origins pass through unchanged and are rejected.
+  // The suite gateway rejects state-changing tool requests whose Origin differs
+  // from its own scheme://host. That host is now the backend, whose scheme can
+  // differ behind a TLS-terminating load balancer, so the same-origin check is
+  // made here: a same-origin Origin is verified and dropped, while a cross-site
+  // Origin is forwarded unchanged and the gateway rejects it.
   const origin = request.headers.get("origin");
-  if (origin && origin === request.nextUrl.origin) headers.set("origin", upstreamUrl.origin);
-
-  const referer = request.headers.get("referer");
-  if (referer) {
-    try {
-      const refererUrl = new URL(referer);
-      if (refererUrl.origin === request.nextUrl.origin && refererUrl.pathname.startsWith(PREFIX)) {
-        headers.set("referer", `${upstreamUrl.origin}${toUpstreamPath(refererUrl.pathname)}${refererUrl.search}`);
-      }
-    } catch {
-      // Leave malformed Referer values unchanged.
-    }
-  }
+  if (origin && origin === request.nextUrl.origin) headers.delete("origin");
+  // The suite never reads Referer; do not leak AI Studio URLs to it.
+  headers.delete("referer");
   return headers;
 }
 
-function browserResponseHeaders(source: Headers, upstreamOrigin: string): Headers {
+function browserResponseHeaders(source: Headers, backendOrigin: string): Headers {
   const target = new Headers();
   source.forEach((value, key) => {
     if (!RESPONSE_HEADERS_TO_DROP.has(key.toLowerCase())) target.set(key, value);
   });
 
   const location = source.get("location");
-  if (location) target.set("location", rewriteLocation(location, upstreamOrigin));
+  if (location) target.set("location", rewriteLocation(location, backendOrigin));
 
   for (const cookie of source.getSetCookie()) target.append("set-cookie", rewriteSetCookie(cookie));
   return target;
 }
 
 async function proxy(request: NextRequest) {
-  const upstream = getIndustrialSuiteUpstream();
-  const upstreamUrl = new URL(upstream);
+  // The Industrial Suite is served by the NxZenAI backend at /industrial-suite.
+  const backend = getIndustrialSuiteBackendBase();
+  const backendUrl = new URL(backend);
   // Raw pathname: trailing slash and percent-encoding are preserved.
-  const target = `${upstream}${toUpstreamPath(request.nextUrl.pathname)}${request.nextUrl.search}`;
+  const target = `${backend}${PREFIX}${toUpstreamPath(request.nextUrl.pathname)}${request.nextUrl.search}`;
 
   const init: RequestInit = {
     method: request.method,
-    headers: upstreamRequestHeaders(request, upstreamUrl),
+    headers: upstreamRequestHeaders(request, backendUrl),
     redirect: "manual",
     cache: "no-store",
   };
@@ -116,7 +109,7 @@ async function proxy(request: NextRequest) {
     return NextResponse.json({ error: "Industrial Suite is unavailable." }, { status: 502 });
   }
 
-  const headers = browserResponseHeaders(upstreamResponse.headers, upstream);
+  const headers = browserResponseHeaders(upstreamResponse.headers, backend);
   const status = upstreamResponse.status;
   if (NULL_BODY_STATUSES.has(status) || request.method === "HEAD") {
     return new NextResponse(null, { status, headers });

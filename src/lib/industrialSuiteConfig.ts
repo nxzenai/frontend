@@ -1,48 +1,18 @@
+import { backendBaseFromApiUrl } from "@/lib/industrialSuiteRewrite";
+import { validateStudioApiUrl } from "@/lib/studioApiConfig";
+
+// Browser-facing path of the Industrial Suite. It is always a path on this
+// origin, never another host or port.
 export const INDUSTRIAL_SUITE_PUBLIC_PATH = "/industrial-suite";
 
-export function validateIndustrialSuiteUrl(value: string | undefined): string {
-  if (!value) {
-    throw new Error("NEXT_PUBLIC_INDUSTRIAL_SUITE_URL is not configured.");
-  }
-
-  if (value.startsWith("/") && !value.startsWith("//")) {
-    return value.replace(/\/$/, "") || "/";
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error("NEXT_PUBLIC_INDUSTRIAL_SUITE_URL must be a valid URL.");
-  }
-
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("NEXT_PUBLIC_INDUSTRIAL_SUITE_URL must use HTTP or HTTPS.");
-  }
-
-  return value.replace(/\/$/, "");
-}
-
-export const industrialSuiteUrl = validateIndustrialSuiteUrl(
-  process.env.NEXT_PUBLIC_INDUSTRIAL_SUITE_URL,
-);
-
-export function getIndustrialSuiteUpstream(): string {
-  const value = process.env.INDUSTRIAL_SUITE_UPSTREAM;
-  if (!value) {
-    throw new Error("INDUSTRIAL_SUITE_UPSTREAM is not configured.");
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error("INDUSTRIAL_SUITE_UPSTREAM must be a valid URL.");
-  }
-
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("INDUSTRIAL_SUITE_UPSTREAM must use HTTP or HTTPS.");
-  }
-
-  return value.replace(/\/$/, "");
+/**
+ * Base URL of the NxZenAI backend, which hosts the Industrial Suite at
+ * /industrial-suite. Derived from NEXT_PUBLIC_STUDIO_API_URL (e.g.
+ * http://127.0.0.1:8001/api/v1 -> http://127.0.0.1:8001), so the suite uses the
+ * same backend service as the rest of AI Studio.
+ */
+export function getIndustrialSuiteBackendBase(): string {
+  return backendBaseFromApiUrl(
+    validateStudioApiUrl(process.env.NEXT_PUBLIC_STUDIO_API_URL, process.env.NODE_ENV === "production"),
+  );
 }

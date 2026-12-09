@@ -4,6 +4,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 
 import {
+  backendBaseFromApiUrl,
   CLIENT_SHIM,
   mapRequestCookies,
   rewriteKind,
@@ -14,7 +15,7 @@ import {
 } from "../src/lib/industrialSuiteRewrite.ts";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const UPSTREAM = "http://127.0.0.1:8100";
+const BACKEND = "http://127.0.0.1:8001";
 
 // Fixtures below are copied from the Industrial Suite gateway output
 // (portal.py shell/TEAM_SCRIPT and product pages after portal._rewrite).
@@ -28,14 +29,45 @@ test("paths keep trailing slash, query-free encoding, and never double-prefix", 
 });
 
 test("redirects are rewritten once", () => {
-  assert.equal(rewriteLocation("/", UPSTREAM), "/industrial-suite/");
-  assert.equal(rewriteLocation("/login", UPSTREAM), "/industrial-suite/login");
-  assert.equal(rewriteLocation("/login?next=/docflow/", UPSTREAM), "/industrial-suite/login?next=/docflow/");
-  assert.equal(rewriteLocation("/copilot/", UPSTREAM), "/industrial-suite/copilot/");
-  assert.equal(rewriteLocation("http://127.0.0.1:8100/copilot/", UPSTREAM), "/industrial-suite/copilot/");
-  assert.equal(rewriteLocation("http://localhost:8100/admin/team", UPSTREAM), "/industrial-suite/admin/team");
-  assert.equal(rewriteLocation("/industrial-suite/copilot/", UPSTREAM), "/industrial-suite/copilot/");
-  assert.equal(rewriteLocation("https://example.com/x", UPSTREAM), "https://example.com/x");
+  assert.equal(rewriteLocation("/", BACKEND), "/industrial-suite/");
+  assert.equal(rewriteLocation("/login", BACKEND), "/industrial-suite/login");
+  assert.equal(rewriteLocation("/login?next=/docflow/", BACKEND), "/industrial-suite/login?next=/docflow/");
+  assert.equal(rewriteLocation("/copilot/", BACKEND), "/industrial-suite/copilot/");
+  // Trailing-slash redirect from the gateway (sees root-relative paths) ...
+  assert.equal(rewriteLocation("http://127.0.0.1:8001/copilot/", BACKEND), "/industrial-suite/copilot/");
+  // ... and from the backend's own mount.
+  assert.equal(rewriteLocation("http://127.0.0.1:8001/industrial-suite/", BACKEND), "/industrial-suite/");
+  assert.equal(rewriteLocation("/industrial-suite/copilot/", BACKEND), "/industrial-suite/copilot/");
+  assert.equal(rewriteLocation("https://example.com/x", BACKEND), "https://example.com/x");
+  assert.equal(
+    rewriteLocation("https://api.example.com/copilot/", "https://api.example.com"),
+    "/industrial-suite/copilot/",
+  );
+});
+
+test("the suite backend is the NxZenAI backend from NEXT_PUBLIC_STUDIO_API_URL", () => {
+  assert.equal(backendBaseFromApiUrl("http://127.0.0.1:8001/api/v1"), "http://127.0.0.1:8001");
+  assert.equal(backendBaseFromApiUrl("http://127.0.0.1:8001/api/v1/"), "http://127.0.0.1:8001");
+  assert.equal(backendBaseFromApiUrl("https://coral-app-8t2db.ondigitalocean.app/api/v1"), "https://coral-app-8t2db.ondigitalocean.app");
+  assert.equal(backendBaseFromApiUrl("https://example.com/backend/api/v1"), "https://example.com/backend");
+});
+
+test("no separate Industrial Suite service is referenced anywhere in the frontend", () => {
+  const oldPort = ["81", "00"].join("");
+  const files = [
+    "src/app/industrial-suite/[[...path]]/route.ts",
+    "src/lib/industrialSuiteConfig.ts",
+    "src/lib/industrialSuiteRewrite.ts",
+    "src/app/agentic-ai/page.tsx",
+    "src/app/agentic-ai/industrial-suite/page.tsx",
+    ".env.example",
+  ];
+  for (const file of files) {
+    const text = read(file);
+    assert.ok(!text.includes(oldPort), `${file} references the old suite port`);
+    assert.doesNotMatch(text, /INDUSTRIAL_SUITE_UPSTREAM|NEXT_PUBLIC_INDUSTRIAL_SUITE_URL/, file);
+  }
+  assert.match(read("src/lib/industrialSuiteConfig.ts"), /NEXT_PUBLIC_STUDIO_API_URL/);
 });
 
 test("only namespaced suite cookies reach the upstream", () => {
@@ -126,7 +158,7 @@ test("client shim prefixes fetch and XHR calls exactly once", async () => {
 test("Agentic AI opens the suite login in the same tab under /industrial-suite", () => {
   const page = read("src/app/agentic-ai/page.tsx");
   assert.match(page, /<a\s+href="\/industrial-suite\/login"/);
-  assert.doesNotMatch(page, /target="_blank"|8100/);
+  assert.doesNotMatch(page, /target="_blank"|https?:\/\/(?:127\.0\.0\.1|localhost):\d/);
   const suite = read("src/app/agentic-ai/industrial-suite/page.tsx");
   for (const route of ["docflow/", "copilot/", "inventory/", "quality/", "energy/", "maintenance/"]) {
     assert.match(suite, new RegExp(`"${route}"`));

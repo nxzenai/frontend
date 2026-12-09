@@ -57,6 +57,18 @@ export function rewriteSetCookie(cookie: string): string {
   return hasPath ? rewritten : `${rewritten}; Path=${PREFIX}`;
 }
 
+/**
+ * The NxZenAI backend origin (plus any deployment base path) from the Studio
+ * API URL: http://127.0.0.1:8001/api/v1 -> http://127.0.0.1:8001.
+ */
+export function backendBaseFromApiUrl(apiUrl: string): string {
+  const url = new URL(apiUrl);
+  url.pathname = url.pathname.replace(/\/api\/v\d+\/?$/, "").replace(/\/$/, "");
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/$/, "");
+}
+
 /** Map an upstream root-relative path to the browser-facing path, exactly once. */
 export function toPublicPath(path: string): string {
   if (path === PREFIX || path.startsWith(`${PREFIX}/`) || path.startsWith(`${PREFIX}?`)) return path;
@@ -99,7 +111,6 @@ export function rewriteLocation(value: string, upstreamOrigin: string): string {
 const NOT_PREFIXED = String.raw`(?!\/)(?!industrial-suite(?:[\/?#"'\x60)]|$))`;
 const QUOTE = String.raw`["'\x60]`;
 
-const UPSTREAM_ABSOLUTE = /https?:\/\/(?:127\.0\.0\.1|localhost):8100(?![0-9])/gi;
 // href="/..", src="/..", action="/..", formaction="/..", poster="/.." — in HTML
 // and in JS template strings that build markup (e.g. `<a href="/docflow/api/...">`).
 const ATTRIBUTE_URL = new RegExp(String.raw`(\b(?:href|src|action|formaction|poster)\s*=\s*${QUOTE})\/${NOT_PREFIXED}`, "gi");
@@ -127,8 +138,9 @@ export const CLIENT_SHIM = `<script data-industrial-suite-proxy>(()=>{const P=${
 const HEAD_OPEN = /<head(?:\s[^>]*)?>/i;
 
 export function rewriteSuiteText(text: string, kind: "html" | "css" | "js"): string {
-  let out = text.replace(UPSTREAM_ABSOLUTE, PREFIX);
-  if (kind === "css") return out.replace(CSS_URL, `$1${PREFIX}/`);
+  if (kind === "css") return text.replace(CSS_URL, `$1${PREFIX}/`);
+
+  let out = text;
 
   out = out
     .replace(ATTRIBUTE_URL, `$1${PREFIX}/`)
