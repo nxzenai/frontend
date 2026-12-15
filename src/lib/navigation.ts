@@ -15,6 +15,7 @@ import {
   FolderKanban,
   MessageSquare,
   TrendingUp,
+  Factory,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,7 +36,8 @@ export interface NavigationItem {
   | "crm"
   | "leads"
   | "user_management"
-  | "platform";
+  | "platform"
+  | "industrial_suite";
   section:
     | "dashboard"
     | "labs"
@@ -139,6 +141,14 @@ export const NAVIGATION: NavigationItem[] = [
     href: "/users",
     icon: Users,
     permission: "user_management",
+    section: "business",
+  },
+
+  {
+    title: "Industrial Suite",
+    href: "/industrial-suite/connect?next=%2Findustrial-suite%2F",
+    icon: Factory,
+    permission: "industrial_suite",
     section: "business",
   },
 

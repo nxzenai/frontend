@@ -1,4 +1,5 @@
 import api from "@/lib/studioApi";
+import { clearIndustrialSignedOut, revokeIndustrialSession } from "@/lib/industrialSuite";
 import {
   LoginRequest,
   RegisterRequest,
@@ -8,6 +9,10 @@ import {
 
 class AuthService {
   async login(payload: LoginRequest) {
+    // A new NxZenAI sign-in never inherits an Industrial session left by a previous account.
+    await revokeIndustrialSession();
+    clearIndustrialSignedOut();
+
     const response = await api.post<LoginResponse>(
       "/auth/login",
       payload
@@ -49,7 +54,8 @@ class AuthService {
   }
 
   logout() {
-    void api.post("/auth/logout").finally(() => {
+    // One identity: signing out of NxZenAI also ends the Industrial Suite session.
+    void Promise.allSettled([revokeIndustrialSession(), api.post("/auth/logout")]).finally(() => {
       localStorage.removeItem("token");
       localStorage.removeItem("first_login_token");
       window.location.href = "/login";
