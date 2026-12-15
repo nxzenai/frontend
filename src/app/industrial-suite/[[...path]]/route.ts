@@ -8,7 +8,8 @@
 //     for the Industrial session (or sends them to /login); the Industrial sign-in page
 //     (/industrial-suite/login) is shown only after an Industrial-only sign-out;
 //   * standalone registration/bootstrap pages are not served (NxZenAI is the identity authority);
-//   * the API origin is the main NxZenAI backend; ports 8100-8108 are never used.
+//   * page scripts call the API on this site's own origin (forwarded to the main NxZenAI backend by
+//     next.config.ts), so the session cookies belong to this site; ports 8100-8108 are never used.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +20,6 @@ const BASE = "/industrial-suite";
 const UI_ROOT = path.join(process.cwd(), "industrial-suite");
 const DISABLED = new Set(["knowledge-assistant", "knowledge", "training-hub", "training"]);
 const REGISTER_LINK = '<p><a href="register">Have an invitation? Complete registration</a></p>';
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".svg": "image/svg+xml" };
 const ASSETS: Record<string, string> = {
   "industrial-ui.css": "shared/industrial_ui.css",
@@ -51,18 +51,9 @@ const originOf = (value: unknown) => {
 };
 // NxZenAI API base URL (includes /api/v1), used for the NxZenAI sign-out call.
 const studioApi = () => trim(process.env.NEXT_PUBLIC_STUDIO_API_URL);
-// Industrial API origin: the main NxZenAI backend (paths /api/industrial/*).
-const configuredApi = () => originOf(process.env.INDUSTRIAL_API_URL || process.env.NEXT_PUBLIC_INDUSTRIAL_API_URL || studioApi());
-const backendInternalUrl = () => originOf(process.env.INDUSTRIAL_BACKEND_INTERNAL_URL || configuredApi().replace("://localhost", "://127.0.0.1"));
-
-// Browser-facing origin, on the same loopback host name as the page (session cookies are host-scoped).
-function originFor(value: string, requestHost: string) {
-  if (!value) return "";
-  const api = new URL(value);
-  const pageHost = (requestHost || "").replace(/:\d+$/, "");
-  if (LOOPBACK.has(api.hostname) && LOOPBACK.has(pageHost) && api.hostname !== pageHost) api.hostname = pageHost;
-  return trim(api.origin);
-}
+// Where this server reaches the Industrial API (the main NxZenAI backend, paths /api/industrial/*).
+// Browsers never use it: they call this site's own origin and next.config.ts forwards the request.
+const backendInternalUrl = () => originOf(process.env.INDUSTRIAL_BACKEND_INTERNAL_URL || studioApi()).replace("://localhost", "://127.0.0.1");
 
 function securityHeaders(origins: string[]) {
   const extra = [...new Set(origins.filter(Boolean))].map((o) => ` ${o}`).join("");
@@ -169,10 +160,9 @@ async function handle(request: Request, ctx: Ctx, send: Send, redirect: (locatio
 }
 
 async function respond(request: Request): Promise<Response> {
-  const host = request.headers.get("host") || "";
   const { PRODUCT_NAME } = await ui("components/suite-shell.mjs");
-  const ctx: Ctx = { base: BASE, api: originFor(configuredApi(), host), studioApi: studioApi(), names: PRODUCT_NAME };
-  const headers = securityHeaders([ctx.api, originOf(ctx.studioApi)]);
+  const ctx: Ctx = { base: BASE, api: "", studioApi: studioApi(), names: PRODUCT_NAME };
+  const headers = securityHeaders([originOf(ctx.studioApi)]);
   const head = request.method === "HEAD";
   const send: Send = (status, body, type = "text/html; charset=utf-8", extra = {}) =>
     new Response(head ? null : body, { status, headers: { ...headers, "Content-Type": type, ...extra } });
