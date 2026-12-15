@@ -1,8 +1,8 @@
-// NxZenAI Industrial Suite (served at /industrial-suite, API at <backend>/api/industrial).
+// NxZenAI Industrial Suite (served at /industrial-suite, API at /api/industrial).
 //
-// The Industrial API runs inside the main NxZenAI backend. Its session cookie is host-scoped, so
-// locally the browser must call the backend on the same loopback host name the page was opened
-// with (localhost vs 127.0.0.1). NEXT_PUBLIC_INDUSTRIAL_API_URL overrides the origin if needed.
+// The Industrial API runs inside the main NxZenAI backend. The browser always calls it on this
+// site's own origin and next.config.ts forwards it, so the host-scoped session cookies belong to
+// this site and the server-rendered /industrial-suite pages receive them.
 
 export const INDUSTRIAL_BASE_PATH = "/industrial-suite";
 
@@ -17,22 +17,6 @@ export function clearIndustrialSignedOut(): void {
   document.cookie = `${INDUSTRIAL_SIGNED_OUT_COOKIE}=; Max-Age=0; path=/; SameSite=Lax`;
 }
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
-export function industrialApiOrigin(): string {
-  const configured =
-    process.env.NEXT_PUBLIC_INDUSTRIAL_API_URL || process.env.NEXT_PUBLIC_STUDIO_API_URL || "";
-  if (!configured) return "";
-  const api = new URL(configured);
-  if (typeof window !== "undefined") {
-    const pageHost = window.location.hostname;
-    if (LOOPBACK.has(api.hostname) && LOOPBACK.has(pageHost) && api.hostname !== pageHost) {
-      api.hostname = pageHost;
-    }
-  }
-  return api.origin;
-}
-
 /** Only same-app Industrial Suite paths are accepted as post-connect destinations. */
 export function safeIndustrialPath(value: string | null | undefined): string {
   const fallback = `${INDUSTRIAL_BASE_PATH}/`;
@@ -44,16 +28,36 @@ export function safeIndustrialPath(value: string | null | undefined): string {
 
 export type ConnectResult = "connected" | "signed_out" | "forbidden" | "unavailable";
 
+/**
+ * Whether the /industrial-suite pages recognise the new session. Without one they redirect back to
+ * the connect page, so continuing would reload forever.
+ */
+async function pagesSeeSession(): Promise<boolean> {
+  const response = await fetch(`${INDUSTRIAL_BASE_PATH}/`, {
+    method: "HEAD",
+    credentials: "include",
+    cache: "no-store",
+    redirect: "manual",
+  });
+  return response.type !== "opaqueredirect";
+}
+
 /** Exchange the NxZenAI sign-in for the Industrial session (no second login). */
 export async function connectIndustrialSuite(token: string): Promise<{ result: ConnectResult; detail?: string }> {
   try {
-    const response = await fetch(`${industrialApiOrigin()}/api/industrial/auth/nxzenai-session`, {
+    const response = await fetch("/api/industrial/auth/nxzenai-session", {
       method: "POST",
       credentials: "include",
       headers: { Authorization: `Bearer ${token}` },
     });
     const body = await response.json().catch(() => ({}));
-    if (response.ok) return { result: "connected" };
+    if (response.ok) {
+      if (await pagesSeeSession()) return { result: "connected" };
+      return {
+        result: "unavailable",
+        detail: "You are signed in, but your browser did not keep the Industrial Suite session. Check that cookies are allowed for this site, then try again.",
+      };
+    }
     if (response.status === 401) return { result: "signed_out", detail: body.detail };
     if (response.status === 403) return { result: "forbidden", detail: body.detail };
     return { result: "unavailable", detail: body.detail };
@@ -68,7 +72,7 @@ export async function revokeIndustrialSession(): Promise<void> {
   const csrf = document.cookie.match(/(?:^|; )nxzenai_csrf=([^;]+)/);
   if (!csrf) return;
   try {
-    await fetch(`${industrialApiOrigin()}/api/industrial/auth/logout`, {
+    await fetch("/api/industrial/auth/logout", {
       method: "POST",
       credentials: "include",
       headers: { "X-CSRF-Token": decodeURIComponent(csrf[1]) },
