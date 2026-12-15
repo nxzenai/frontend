@@ -84,6 +84,11 @@ export const PERMISSIONS = {
   platform: [
     "super_admin",
   ],
+
+  // Granted explicitly per user/organization in NxZenAI; Super Admin always has it.
+  industrial_suite: [
+    "super_admin",
+  ],
 } as const;
 
 export function canAccess(

@@ -2,7 +2,7 @@ import api from "@/lib/studioApi";
 
 export const MODULES = [
   "dashboard", "python_lab", "sql_lab", "eda", "automl", "autodl", "autonlp",
-  "genai", "agentic_ai", "crm", "leads", "user_management", "platform",
+  "genai", "agentic_ai", "crm", "leads", "user_management", "platform", "industrial_suite",
 ] as const;
 
 export type Entity = Record<string, unknown> & { id: string; name?: string };

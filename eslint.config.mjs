@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored, verified Industrial Suite UI (plain browser scripts and server-side page modules).
+    "industrial-suite/**",
   ]),
 ]);
 
