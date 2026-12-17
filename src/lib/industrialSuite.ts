@@ -81,3 +81,48 @@ export async function revokeIndustrialSession(): Promise<void> {
     // The backend also revokes Industrial sessions whose NxZenAI account is no longer valid.
   }
 }
+
+// --- Invitation onboarding (/industrial-suite/invite/accept) -----------------------------------
+// The invitation token is only ever sent in a POST body, never in an API URL.
+
+export type InvitationPreview = {
+  email: string;
+  organization: { id: string; name: string };
+  role: string;
+  products: { id: string; name: string }[];
+  expires_at: number;
+  nxzenai_account: boolean;
+};
+
+type Failure = { ok: false; code: string; detail: string };
+
+async function invitationCall(path: string, body: object, bearer: string | null = null): Promise<{ ok: true; data: any } | Failure> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    const response = await fetch(`/api/industrial/auth/invitations/${path}`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) return { ok: true, data };
+    return { ok: false, code: data.code || "unavailable", detail: data.detail || "The invitation could not be processed. Please try again." };
+  } catch {
+    return { ok: false, code: "unavailable", detail: "Industrial Suite is unavailable. Please try again shortly." };
+  }
+}
+
+export async function previewIndustrialInvitation(token: string): Promise<{ ok: true; invitation: InvitationPreview } | Failure> {
+  const result = await invitationCall("preview", { token });
+  return result.ok ? { ok: true, invitation: result.data } : result;
+}
+
+export async function acceptIndustrialInvitation(
+  token: string,
+  details: { password?: string; full_name?: string },
+  bearer: string | null,
+): Promise<({ ok: true; redirect: string; access_token?: string; is_first_login?: boolean }) | Failure> {
+  const result = await invitationCall("accept", { token, ...details }, bearer);
+  return result.ok ? { ok: true, ...result.data } : result;
+}

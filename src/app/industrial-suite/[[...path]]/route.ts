@@ -8,6 +8,7 @@
 //     for the Industrial session (or sends them to /login); the Industrial sign-in page
 //     (/industrial-suite/login) is shown only after an Industrial-only sign-out;
 //   * standalone registration/bootstrap pages are not served (NxZenAI is the identity authority);
+//     invitation links go to /industrial-suite/invite/accept, which bypasses the sign-in hop;
 //   * page scripts call the API on this site's own origin (forwarded to the main NxZenAI backend by
 //     next.config.ts), so the session cookies belong to this site; ports 8100-8108 are never used.
 import { readFile } from "node:fs/promises";
@@ -98,6 +99,12 @@ async function handle(request: Request, ctx: Ctx, send: Send, redirect: (locatio
   if (parts[0] === "assets" && parts.length === 2 && ASSETS[parts[1]]) {
     return send(200, new Uint8Array(await readFile(path.join(UI_ROOT, ASSETS[parts[1]]))), TYPES[path.extname(parts[1])]);
   }
+  // Invitation links never enter the NxZenAI sign-in hop below: the acceptance page
+  // (src/app/industrial-suite/invite/accept) decides which account is onboarded. Legacy standalone
+  // links (/register?invite=TOKEN) move there with the token intact.
+  const invite = sub === "/register" ? url.searchParams.get("invite") : null;
+  if (invite) return redirect(`${BASE}/invite/accept?token=${encodeURIComponent(invite)}`);
+  if (sub === "/invite" || sub === "/invite/" || sub === "/invite/accept/") return redirect(`${BASE}/invite/accept${url.search}`);
   // No registration or bootstrap pages: NxZenAI is the identity authority.
   if (sub === "/register" || sub === "/bootstrap") return connect(BASE + "/");
 
