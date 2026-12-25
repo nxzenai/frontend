@@ -32,7 +32,13 @@ export type RuntimeMessage =
   | { v: 1; session: string; type: "stdout" | "stderr" | "result"; cellId: string; text: string }
   | { v: 1; session: string; type: "image"; cellId: string; mime: "image/png"; base64: string }
   | { v: 1; session: string; type: "error"; cellId: string; ename: string; evalue: string; traceback: string }
-  | { v: 1; session: string; type: "done"; cellId: string; ms: number };
+  | { v: 1; session: string; type: "done"; cellId: string; ms: number }
+  | { v: 1; session: string; type: "fatal"; code: RuntimeFatalCode };
+
+export const RUNTIME_FATAL_CODES = [
+  "CSP_NOT_ENFORCED", "WORKER_UNAVAILABLE", "WORKER_BLOCKED", "WORKER_CRASHED", "INTEGRITY_FAILED", "LOAD_FAILED",
+] as const;
+export type RuntimeFatalCode = (typeof RUNTIME_FATAL_CODES)[number];
 
 export type ParentMessage =
   | { v: 1; session: string; type: "init" }
@@ -53,6 +59,7 @@ const FIELDS: Record<RuntimeMessage["type"], readonly string[]> = {
   image: ["cellId", "mime", "base64"],
   error: ["cellId", "ename", "evalue", "traceback"],
   done: ["cellId", "ms"],
+  fatal: ["code"],
 };
 
 export type ValidationResult = { ok: true; message: RuntimeMessage } | { ok: false; reason: string };
@@ -88,6 +95,10 @@ export function validateRuntimeMessage(data: unknown, session: string, expectedC
   for (const key of Object.keys(data)) if (!allowed.has(key)) return { ok: false, reason: "extra_field" };
 
   if (type === "ready") return { ok: true, message: { v: 1, session, type } };
+  if (type === "fatal") {
+    if (!(RUNTIME_FATAL_CODES as readonly unknown[]).includes(data.code)) return { ok: false, reason: "fatal_code" };
+    return { ok: true, message: { v: 1, session, type, code: data.code as RuntimeFatalCode } };
+  }
 
   if (typeof data.cellId !== "string" || !ID_PATTERN.test(data.cellId)) return { ok: false, reason: "cell_id" };
   if (expectedCellId === null || data.cellId !== expectedCellId) return { ok: false, reason: "unexpected_cell" };
@@ -160,25 +171,46 @@ export function buildRunMessage(session: string, cellId: string, code: string): 
   return { v: 1, session, type: "run", cellId, code };
 }
 
+/** Path under the runtime origin that holds host.html, host.js, worker.js and the pinned Pyodide build. */
+export const RUNTIME_PATH = "/py-runtime/";
+
 /**
- * CSP for the runtime host page. `assetOrigin` is where the pinned Pyodide
- * build is served from; nothing else is reachable. The worker is created from
- * a blob: URL so it inherits this policy.
+ * CSP for the runtime host page (sent as a response header). `runtimeOrigin` serves RUNTIME_PATH;
+ * nothing else is reachable. The worker is created from a blob: URL so it inherits this policy.
+ * `appOrigins` are the only pages allowed to embed the runtime.
  */
-export function runtimeHostCsp(assetOrigin: string): string {
-  const url = new URL(assetOrigin);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
-    throw new Error("Runtime assets must be served over HTTPS");
-  }
-  const source = `${url.origin}/pyodide/`;
+export function runtimeHostCsp(runtimeOrigin: string, appOrigins: readonly string[]): string {
+  const url = new URL(runtimeOrigin);
+  const local = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local) throw new Error("Runtime assets must be served over HTTPS");
+  const ancestors = appOrigins.map((origin) => new URL(origin).origin);
+  if (ancestors.length === 0) throw new Error("At least one embedding origin is required");
+  const source = `${url.origin}${RUNTIME_PATH}`;
   return [
     "default-src 'none'",
     `script-src ${source} 'wasm-unsafe-eval'`,
     `connect-src ${source}`,
     "worker-src blob:",
-    "img-src data:",
-    "style-src 'unsafe-inline'",
+    "img-src 'none'",
+    "style-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
+    `frame-ancestors ${ancestors.join(" ")}`,
   ].join("; ");
+}
+
+/** Headers for the runtime path: CSP on host.html, CORS for the opaque-origin iframe's asset fetches. */
+export function runtimeResponseHeaders(pathname: string, runtimeOrigin: string, appOrigins: readonly string[]): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    // The sandboxed iframe has an opaque origin ("null"); assets are public and carry no credentials.
+    "Access-Control-Allow-Origin": "*",
+  };
+  if (pathname.endsWith("/host.html")) {
+    headers["Content-Security-Policy"] = runtimeHostCsp(runtimeOrigin, appOrigins);
+    headers["Cache-Control"] = "no-store";
+  }
+  return headers;
 }

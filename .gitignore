@@ -40,3 +40,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Python Lab browser runtime: vendored Pyodide build (pinned by src/lib/pyRuntime/pyodide-manifest.json)
+/public/py-runtime/pyodide/
+# Isolated e2e environment
+/e2e-runtime/node_modules/
+/e2e-runtime/.browsers/
+/e2e-runtime/test-results/
+/e2e-runtime/playwright-report/

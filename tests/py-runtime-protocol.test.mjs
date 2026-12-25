@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import {
   RUNTIME_IFRAME_SANDBOX,
@@ -9,6 +10,7 @@ import {
   checkRuntimeFile,
   newSessionId,
   runtimeHostCsp,
+  runtimeResponseHeaders,
   validateRuntimeMessage,
 } from "../src/lib/pyRuntime/protocol.ts";
 
@@ -110,14 +112,46 @@ test("run requests validate cell id and size", () => {
   assert.throws(() => buildRunMessage(S, "c1", "x".repeat(RUNTIME_LIMITS.maxCodeChars + 1)));
 });
 
-test("runtime CSP allows only the pinned asset path and blob workers", () => {
-  const csp = runtimeHostCsp("https://runtime.example.test");
+test("runtime CSP allows only the runtime path and blob workers, and restricts embedding", () => {
+  const csp = runtimeHostCsp("https://runtime.example.test", ["https://app.example.test"]);
   assert.match(csp, /default-src 'none'/);
-  assert.match(csp, /connect-src https:\/\/runtime\.example\.test\/pyodide\/(;|$)/);
-  assert.match(csp, /script-src https:\/\/runtime\.example\.test\/pyodide\/ 'wasm-unsafe-eval'/);
+  assert.match(csp, /connect-src https:\/\/runtime\.example\.test\/py-runtime\/(;|$)/);
+  assert.match(csp, /script-src https:\/\/runtime\.example\.test\/py-runtime\/ 'wasm-unsafe-eval'/);
   assert.match(csp, /worker-src blob:/);
-  assert.doesNotMatch(csp, /\*|'unsafe-eval'|https:(?!\/\/runtime)/);
-  assert.doesNotMatch(csp, /connect-src[^;]*api/i);
-  assert.throws(() => runtimeHostCsp("http://runtime.example.test"));
-  assert.ok(runtimeHostCsp("http://localhost:5173"));
+  assert.match(csp, /frame-ancestors https:\/\/app\.example\.test(;|$)/);
+  assert.doesNotMatch(csp, /\*|'unsafe-eval'|'unsafe-inline'|'self'/);
+  assert.throws(() => runtimeHostCsp("http://runtime.example.test", ["https://app.example.test"]));
+  assert.throws(() => runtimeHostCsp("https://runtime.example.test", []));
+  assert.ok(runtimeHostCsp("http://localhost:5173", ["http://localhost:3000"]));
+});
+
+test("only host.html carries the CSP; assets carry public CORS and nosniff", () => {
+  const host = runtimeResponseHeaders("/py-runtime/host.html", "https://r.example.test", ["https://a.example.test"]);
+  assert.ok(host["Content-Security-Policy"]);
+  const asset = runtimeResponseHeaders("/py-runtime/pyodide/314.0.8/pyodide.asm.wasm", "https://r.example.test", ["https://a.example.test"]);
+  assert.equal(asset["Content-Security-Policy"], undefined);
+  assert.equal(asset["Access-Control-Allow-Origin"], "*");
+  assert.equal(asset["X-Content-Type-Options"], "nosniff");
+  assert.equal(asset["Access-Control-Allow-Credentials"], undefined);
+});
+
+test("fatal messages carry only known codes", () => {
+  assert.equal(validateRuntimeMessage(msg({ type: "fatal", code: "CSP_NOT_ENFORCED" }), S, null).ok, true);
+  assert.equal(validateRuntimeMessage(msg({ type: "fatal", code: "<script>" }), S, null).ok, false);
+});
+
+test("the pinned Pyodide manifest is complete and allow-lists only the approved stack", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../src/lib/pyRuntime/pyodide-manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.version, "314.0.8");
+  assert.match(manifest.source, /^https:\/\/github\.com\/pyodide\/pyodide\/releases\/download\/314\.0\.8\//);
+  assert.match(manifest.source_sha256, /^[0-9a-f]{64}$/);
+  assert.deepEqual(manifest.allowed_packages, ["numpy", "pandas", "matplotlib", "scipy", "scikit-learn"]);
+  for (const [name, entry] of Object.entries(manifest.packages)) {
+    assert.match(manifest.files[entry.file].sha256, /^[0-9a-f]{64}$/, name);
+    assert.doesNotMatch(entry.license, /GPL/, name);
+  }
+  assert.equal(Object.keys(manifest.packages).includes("micropip"), false);
+  for (const core of ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "allowed-lock.json"]) {
+    assert.ok(manifest.files[core], core);
+  }
 });

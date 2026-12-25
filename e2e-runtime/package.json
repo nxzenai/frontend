@@ -1,0 +1,12 @@
+{
+  "name": "nxzenai-python-lab-runtime-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Isolated real-browser security tests for the Python Lab browser runtime. Not part of the app build.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}
