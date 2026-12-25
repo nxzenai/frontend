@@ -1,0 +1,267 @@
+{
+  "allowed_packages": [
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "scipy",
+    "scikit-learn"
+  ],
+  "distribution": "pyodide",
+  "files": {
+    "allowed-lock.json": {
+      "bytes": 5468,
+      "sha256": "76133d0b83f1e23c77b89f568bdeb73e0bbfb8a322c30459ae0478b5b65f1554"
+    },
+    "contourpy-1.3.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 118874,
+      "sha256": "0ac15ebf9f820d2d1c3526388aa2818b631cb6c4aae1682efd6b4cc12c1f302c"
+    },
+    "cycler-0.12.1-py3-none-any.whl": {
+      "bytes": 8321,
+      "sha256": "8ee450085f15b47f78b034d60059af6a3649e98fa5dde073363437742cc0b4ea"
+    },
+    "fonttools-4.62.1-py3-none-any.whl": {
+      "bytes": 1152647,
+      "sha256": "0d1516e073fd0a8d8e6d9af46417b6a26209a42518024a18f7085e72d2599605"
+    },
+    "joblib-1.5.3-py3-none-any.whl": {
+      "bytes": 180317,
+      "sha256": "fb2860ff70d0b6b43a3df5e3ce52d3a938ad2fcacd80a3f2f3f37e930843e607"
+    },
+    "kiwisolver-1.5.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 36616,
+      "sha256": "47781998156721147c128a3c74547d5703e0e3cc454d8203e629339368308a93"
+    },
+    "matplotlib-3.10.8-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 6982033,
+      "sha256": "722857932f8f62eac64f8439af15c94d427f9fb945f9590cd242805c983d2d54"
+    },
+    "numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 2960568,
+      "sha256": "a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf"
+    },
+    "packaging-26.1-py3-none-any.whl": {
+      "bytes": 95852,
+      "sha256": "565acbbea54da30348b6d68b6a54373e6f777987db9f1db6966b4b3a5060d303"
+    },
+    "pandas-3.0.2-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 4177749,
+      "sha256": "45ff57772cc2f366a8582c7d3097cc4e6676342ecd5a3c08184a43462d5a02ae"
+    },
+    "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 1037806,
+      "sha256": "e29838b7a756e4ee0f27a9cfa9a387ee0dfa2e9dd44be2dd595130b9f9d93ac3"
+    },
+    "pyodide-lock.json": {
+      "bytes": 119077,
+      "sha256": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010"
+    },
+    "pyodide.asm.mjs": {
+      "bytes": 1250259,
+      "sha256": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972"
+    },
+    "pyodide.asm.wasm": {
+      "bytes": 9597892,
+      "sha256": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329"
+    },
+    "pyodide.mjs": {
+      "bytes": 17758,
+      "sha256": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc026618d6ee5a9663f367dc70"
+    },
+    "pyparsing-3.3.2-py3-none-any.whl": {
+      "bytes": 122781,
+      "sha256": "f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5"
+    },
+    "python_dateutil-2.9.0.post0-py2.py3-none-any.whl": {
+      "bytes": 229892,
+      "sha256": "9b13365edf9c188f570baf9c540bbb3029ada2a2dacb9694b3659941693ee9e5"
+    },
+    "python_stdlib.zip": {
+      "bytes": 2545550,
+      "sha256": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28"
+    },
+    "pytz-2026.1.post1-py2.py3-none-any.whl": {
+      "bytes": 510489,
+      "sha256": "b8249d6450146e0b61e6d710dc02ebb35a904796c4c2f97fe87d4ac5872db36a"
+    },
+    "scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 4449204,
+      "sha256": "432f560f54c5283d13e9d7c11dddc8bdf2f15aec326cc1d7314f600786154181"
+    },
+    "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": {
+      "bytes": 14029750,
+      "sha256": "17ee329a957863516d1bb6a6aaa0c60576fac027e9cd3d43de27f58b5b599b50"
+    },
+    "six-1.17.0-py2.py3-none-any.whl": {
+      "bytes": 11050,
+      "sha256": "228c50f73aa7addf2c2ccf2979c256802a59ab69cad8152b31b9443cc8140f42"
+    },
+    "threadpoolctl-3.6.0-py3-none-any.whl": {
+      "bytes": 18638,
+      "sha256": "3521783ffb6bf212e03fb67ec1955af206d6ba7ea09ac21f200875077bbbe7c2"
+    }
+  },
+  "license": "MPL-2.0",
+  "license_notes": "Pyodide is MPL-2.0 (file-level copyleft): files are redistributed unmodified and the source is public at https://github.com/pyodide/pyodide. It bundles CPython (PSF-2.0) and Emscripten runtime code (MIT/UIUC). All vendored packages are permissive (BSD/MIT/Apache-2.0/PSF-style/MIT-CMU/Zlib/CC0). No GPL or AGPL code is vendored.",
+  "packages": {
+    "contourpy": {
+      "file": "contourpy-1.3.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "contourpy"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "BSD 3-Clause License",
+      "version": "1.3.3"
+    },
+    "cycler": {
+      "file": "cycler-0.12.1-py3-none-any.whl",
+      "imports": [
+        "cycler"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "Copyright (c) 2015, matplotlib project",
+      "version": "0.12.1"
+    },
+    "fonttools": {
+      "file": "fonttools-4.62.1-py3-none-any.whl",
+      "imports": [
+        "fontTools"
+      ],
+      "license": "MIT",
+      "license_declared": "MIT",
+      "version": "4.62.1"
+    },
+    "joblib": {
+      "file": "joblib-1.5.3-py3-none-any.whl",
+      "imports": [
+        "joblib"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "BSD-3-Clause",
+      "version": "1.5.3"
+    },
+    "kiwisolver": {
+      "file": "kiwisolver-1.5.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "kiwisolver"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "=========================",
+      "version": "1.5.0"
+    },
+    "matplotlib": {
+      "file": "matplotlib-3.10.8-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "pylab",
+        "mpl_toolkits",
+        "matplotlib"
+      ],
+      "license": "Matplotlib license (PSF-based, permissive)",
+      "license_declared": "License agreement for matplotlib versions 1.3.0 and later",
+      "version": "3.10.8"
+    },
+    "numpy": {
+      "file": "numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "numpy"
+      ],
+      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+      "license_declared": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+      "version": "2.4.6"
+    },
+    "packaging": {
+      "file": "packaging-26.1-py3-none-any.whl",
+      "imports": [
+        "packaging"
+      ],
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "license_declared": "Apache-2.0 OR BSD-2-Clause",
+      "version": "26.1"
+    },
+    "pandas": {
+      "file": "pandas-3.0.2-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "pandas"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "BSD 3-Clause License",
+      "version": "3.0.2"
+    },
+    "pillow": {
+      "file": "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "PIL"
+      ],
+      "license": "MIT-CMU",
+      "license_declared": "MIT-CMU",
+      "version": "12.2.0"
+    },
+    "pyparsing": {
+      "file": "pyparsing-3.3.2-py3-none-any.whl",
+      "imports": [
+        "pyparsing"
+      ],
+      "license": "MIT",
+      "license_declared": "MIT",
+      "version": "3.3.2"
+    },
+    "python-dateutil": {
+      "file": "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "imports": [
+        "dateutil"
+      ],
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "license_declared": "Dual License",
+      "version": "2.9.0.post0"
+    },
+    "pytz": {
+      "file": "pytz-2026.1.post1-py2.py3-none-any.whl",
+      "imports": [
+        "pytz"
+      ],
+      "license": "MIT",
+      "license_declared": "MIT",
+      "version": "2026.1.post1"
+    },
+    "scikit-learn": {
+      "file": "scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "sklearn"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "BSD-3-Clause",
+      "version": "1.8.0"
+    },
+    "scipy": {
+      "file": "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "imports": [
+        "scipy"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Develope",
+      "version": "1.18.0"
+    },
+    "six": {
+      "file": "six-1.17.0-py2.py3-none-any.whl",
+      "imports": [
+        "six"
+      ],
+      "license": "MIT",
+      "license_declared": "MIT",
+      "version": "1.17.0"
+    },
+    "threadpoolctl": {
+      "file": "threadpoolctl-3.6.0-py3-none-any.whl",
+      "imports": [
+        "threadpoolctl"
+      ],
+      "license": "BSD-3-Clause",
+      "license_declared": "BSD-3-Clause",
+      "version": "3.6.0"
+    }
+  },
+  "python": "3.14.2",
+  "source": "https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-314.0.8.tar.bz2",
+  "source_sha256": "ce4ac9b450c22b1cee278ddda7c12ee5b83acb1f967d0675fff189be6739e574",
+  "version": "314.0.8"
+}
