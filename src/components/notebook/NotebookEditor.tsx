@@ -9,7 +9,7 @@ import CellList from "./CellList";
 import NotebookSidebar from "./NotebookSidebar";
 
 export default function NotebookEditor() {
-  const { notebook, loading, error } = useNotebookEditor();
+  const { notebook, loading, error, executionAvailable, executionMessage } = useNotebookEditor();
 
   if (loading) {
     return (
@@ -47,6 +47,16 @@ export default function NotebookEditor() {
 
       {/* Toolbar */}
       <NotebookToolbar />
+
+      {!executionAvailable && executionMessage && (
+        <div
+          role="status"
+          data-testid="execution-unavailable-banner"
+          className="border-b border-amber-700 bg-amber-950/50 px-8 py-3 text-sm text-amber-100"
+        >
+          {executionMessage}
+        </div>
+      )}
 
       {error && (
         <div
