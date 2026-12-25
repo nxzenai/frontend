@@ -77,6 +77,15 @@ test("core workflow: print, state, functions, NumPy, Pandas, scikit-learn and Ma
   const warmMs = Date.now() - warmStart;
   test.info().annotations.push({ type: "timing", description: `cold start to first output ${firstOutputMs} ms; full Run All incl. library loads ${allMs} ms; warm cell ${warmMs} ms` });
   console.log(`[${test.info().project.name}] cold-first-output=${firstOutputMs}ms run-all=${allMs}ms warm-cell=${warmMs}ms`);
+
+  // Clear All Outputs, then Restart & Run All regenerates every output in a fresh session.
+  await page.getByRole("button", { name: "Clear All Outputs" }).click();
+  await expect(plot).toHaveCount(0);
+  await expect(page.locator("pre").filter({ hasText: "Hello from Python" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restart & Run All" }).click();
+  await expect(plot).toHaveCount(1, { timeout: 120_000 });
+  await expect(page.getByText("Out [7]")).toBeVisible();
+  await expect(page.locator("pre").filter({ hasText: "Hello from Python" })).toHaveCount(1);
   expectNoServerExecution(await serverCalls(request));
 });
 
@@ -89,7 +98,7 @@ test("CSV upload through the notebook sidebar is readable with pandas", async ({
   await expect(page.getByText("total 42 rows 2")).toBeVisible({ timeout: 120_000 });
 });
 
-test("Stop ends an infinite loop; restart clears variables; Restart & Run All works", async ({ page, request }) => {
+test("Stop ends an infinite loop; restart clears variables", async ({ page, request }) => {
   await seed(request, ['secret = "kept"', "while True:\n    pass", "print(secret)"]);
   await openNotebook(page);
   await runButtons(page).nth(0).click();

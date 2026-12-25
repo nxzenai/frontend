@@ -106,18 +106,23 @@ export class BrowserPythonRuntime {
       this.releaseSlot = () => { runtimesInThisTab -= 1; };
       return;
     }
-    for (let slot = 0; slot < this.options.maxRuntimesPerBrowser; slot += 1) {
-      const acquired = await new Promise<(() => void) | null>((resolveSlot) => {
-        void locks.request(`nxzenai-python-runtime-${slot}`, { ifAvailable: true }, (lock) => {
-          if (!lock) { resolveSlot(null); return undefined; }
-          return new Promise<void>((release) => resolveSlot(release));
+    // Lock release is asynchronous (notably in WebKit): a slot freed by a restart or a just-closed tab
+    // can still look held for a moment, so retry briefly before refusing. The limit itself is unchanged.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      for (let slot = 0; slot < this.options.maxRuntimesPerBrowser; slot += 1) {
+        const acquired = await new Promise<(() => void) | null>((resolveSlot) => {
+          void locks.request(`nxzenai-python-runtime-${slot}`, { ifAvailable: true }, (lock) => {
+            if (!lock) { resolveSlot(null); return undefined; }
+            return new Promise<void>((release) => resolveSlot(release));
+          });
         });
-      });
-      if (acquired) {
-        runtimesInThisTab += 1;
-        this.releaseSlot = () => { runtimesInThisTab -= 1; acquired(); };
-        return;
+        if (acquired) {
+          runtimesInThisTab += 1;
+          this.releaseSlot = () => { runtimesInThisTab -= 1; acquired(); };
+          return;
+        }
       }
+      await new Promise((wait) => setTimeout(wait, 100));
     }
     throw new RuntimeStartError("RUNTIME_LIMIT_BROWSER");
   }
