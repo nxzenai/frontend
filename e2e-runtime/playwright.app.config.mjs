@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 /** Acceptance tests against the real production build of the frontend (next start) with the runtime flag on. */
 export default defineConfig({
-  testDir: "./app-tests",
+  testDir: process.env.APP_TESTS_DIR || "./app-tests",
   timeout: 300_000,
   expect: { timeout: 60_000 },
   workers: 1,

@@ -11,11 +11,16 @@ const TOKEN = "synthetic-app-e2e-token";
 let state;
 const calls = [];
 
+const notebookRecord = (id, title) => ({ id, owner_id: "u1", title, description: null, visibility: "private", tags: [], execution_count: 0, created_at: now(), updated_at: now() });
+
 function reset() {
   state = {
-    notebook: { id: "nb1", owner_id: "u1", title: "Demo notebook", description: null, visibility: "private", tags: [], execution_count: 0, created_at: now(), updated_at: now() },
-    cells: [],
-    files: [],
+    // nb1 and nb2 belong to the synthetic user u1. Any other id (for example "nb-other", owned by
+    // someone else) answers 404 exactly as the backend owner check does.
+    notebooks: {
+      nb1: { notebook: notebookRecord("nb1", "Demo notebook"), cells: [], files: [] },
+      nb2: { notebook: notebookRecord("nb2", "Second notebook"), cells: [], files: [] },
+    },
     seq: 0,
   };
   calls.length = 0;
@@ -46,9 +51,11 @@ createServer(async (req, res) => {
   if (path === "/__calls") return send(res, 200, calls);
   if (path === "/__reset") { reset(); return send(res, 204, ""); }
   if (path === "/__seed" && req.method === "POST") {
-    const sources = JSON.parse((await body(req)).toString());
-    state.cells = sources.map((source, index) => cell(source, index));
-    return send(res, 200, state.cells);
+    const payload = JSON.parse((await body(req)).toString());
+    // Either a list of sources for nb1, or { nb1: [...], nb2: [...] }.
+    const byNotebook = Array.isArray(payload) ? { nb1: payload } : payload;
+    for (const [id, sources] of Object.entries(byNotebook)) state.notebooks[id].cells = sources.map((source, index) => cell(source, index));
+    return send(res, 200, byNotebook);
   }
   calls.push({ method: req.method, path, origin: req.headers.origin ?? null, authenticated: req.headers.authorization === `Bearer ${TOKEN}` });
   if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(res, 401, { success: false, message: "Not authenticated" });
@@ -56,27 +63,32 @@ createServer(async (req, res) => {
   const m = path.match(/^\/api\/v1\/(.*)$/);
   const route = m ? m[1] : "";
   if (route === "auth/me") return ok({ id: "u1", email: "learner@example.test", username: "learner", full_name: "Synthetic Learner", role: "user", is_active: true, is_verified: true, account_status: "active" });
-  if (route === "notebooks/nb1") return ok(state.notebook);
-  if (route === "notebooks/nb1/cells" && req.method === "GET") return ok([...state.cells].sort((a, b) => a.position - b.position));
-  if (route === "notebooks/nb1/cells" && req.method === "POST") {
+  const owned = route.match(/^notebooks\/([^/]+)(\/.*)?$/);
+  if (owned && !state.notebooks[owned[1]]) return send(res, 404, { success: false, message: "Notebook not found" });
+  const id = owned ? owned[1] : null;
+  const nb = id ? state.notebooks[id] : null;
+  const rest = owned ? owned[2] ?? "" : "";
+  if (nb && rest === "") return ok(nb.notebook);
+  if (nb && rest === "/cells" && req.method === "GET") return ok([...nb.cells].sort((a, b) => a.position - b.position));
+  if (nb && rest === "/cells" && req.method === "POST") {
     const payload = JSON.parse((await body(req)).toString());
-    const created = cell(payload.source ?? "", payload.position ?? state.cells.length);
+    const created = cell(payload.source ?? "", payload.position ?? nb.cells.length);
     created.cell_type = payload.cell_type ?? "code";
-    state.cells.push(created);
+    nb.cells.push(created);
     return ok(created);
   }
-  const cellMatch = route.match(/^notebooks\/nb1\/cells\/(c\d+)$/);
+  const cellMatch = nb && rest.match(/^\/cells\/(c\d+)$/);
   if (cellMatch && req.method === "PATCH") {
     const payload = JSON.parse((await body(req)).toString());
-    const target = state.cells.find((c) => c.id === cellMatch[1]);
+    const target = nb.cells.find((c) => c.id === cellMatch[1]);
     if (!target) return send(res, 404, { success: false });
     target.source = payload.source ?? target.source;
     target.updated_at = now();
     return ok(target);
   }
-  if (cellMatch && req.method === "DELETE") { state.cells = state.cells.filter((c) => c.id !== cellMatch[1]); return ok(null); }
-  if (route === "notebooks/nb1/files" && req.method === "GET") return ok(state.files.map(({ bytes, ...meta }) => meta));
-  if (route === "notebooks/nb1/files" && req.method === "POST") {
+  if (cellMatch && req.method === "DELETE") { nb.cells = nb.cells.filter((c) => c.id !== cellMatch[1]); return ok(null); }
+  if (nb && rest === "/files" && req.method === "GET") return ok(nb.files.map(({ bytes, ...meta }) => meta));
+  if (nb && rest === "/files" && req.method === "POST") {
     const raw = await body(req);
     const text = raw.toString("latin1");
     const name = (text.match(/filename="([^"]+)"/) || [])[1] || "upload.csv";
@@ -84,16 +96,20 @@ createServer(async (req, res) => {
     const end = text.lastIndexOf("\r\n--");
     const bytes = raw.subarray(start, end);
     const file = { id: `f${++state.seq}`, original_filename: name, runtime_path: `/data/${name}`, content_type: "text/csv", size_bytes: bytes.length, created_at: now(), bytes };
-    state.files.push(file);
+    nb.files.push(file);
     const { bytes: _omit, ...meta } = file;
     return ok(meta);
   }
-  const download = route.match(/^notebooks\/nb1\/files\/(f\d+)\/download$/);
+  const download = nb && rest.match(/^\/files\/(f\d+)\/download$/);
   if (download) {
-    const file = state.files.find((f) => f.id === download[1]);
+    const file = nb.files.find((f) => f.id === download[1]);
     return file ? send(res, 200, file.bytes, { "Content-Type": "text/csv" }) : send(res, 404, { success: false });
   }
   if (route.endsWith("/clear")) return ok(null);
-  // Anything else (including execute, kernel and runtime endpoints) is unexpected in browser mode.
+  // Server execution as production answers it (host execution disabled; runtime info as in backend #51).
+  // Browser mode must never call these: every call is recorded and the tests assert none happened.
+  if (nb && rest === "/runtime/info") return send(res, 200, { notebook_id: id, status: "stopped", python_version: "3.12", packages: [], gpu_available: false, gpu_details: null, execution_boundary: "disabled", execution_available: false, unavailable_reason: "HOST_EXECUTION_DISABLED", unavailable_message: "Python execution is temporarily unavailable while it moves to a secure sandbox. Your notebooks and files are saved and can still be edited." });
+  if (nb && /^\/(cells\/c\d+\/execute|execute|execute-all|kernel\/.*)$/.test(rest)) return send(res, 503, { detail: { error_code: "HOST_EXECUTION_DISABLED", message: "disabled" } });
+  // Anything else is unexpected.
   return send(res, 404, { success: false, message: "not stubbed" });
 }).listen(PORT, "127.0.0.1", () => console.log("app stub listening"));

@@ -457,8 +457,23 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   useEffect(() => {
     if (!browserMode) return undefined;
     const dispose = () => { browserRuntime.current?.dispose(); browserRuntime.current = null; };
+    // Signing out in another tab removes the token: end this tab's runtime too and leave the notebook.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "token") return;
+      if (localStorage.getItem("token")) return;
+      dispose();
+      setBrowserOutputs({});
+      window.location.href = "/login";
+    };
     window.addEventListener("pagehide", dispose);
-    return () => { window.removeEventListener("pagehide", dispose); dispose(); };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("pagehide", dispose);
+      window.removeEventListener("storage", onStorage);
+      dispose();
+      // Session outputs belong to this notebook only; never carry them into another one.
+      setBrowserOutputs({});
+    };
   }, [browserMode, notebookId]);
 
   useEffect(() => {

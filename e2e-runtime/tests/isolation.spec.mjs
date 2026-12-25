@@ -160,8 +160,23 @@ print(json.dumps(checks, sort_keys=True))
 });
 
 test("browser storage opened by user code does not survive into another session", async ({ page, context }) => {
-  expect(await boot(page)).toBeNull();
-  const write = await run(page, `
+  // Each step is labelled so a failure says whether storage leaked or a session failed to start.
+  const step = (name, fn) => test.step(name, fn);
+  const listCaches = [
+    "import js",
+    "found = []",
+    "try:",
+    "    found = (await js.caches.keys()).to_py()",
+    "    hit = await js.caches.match('https://cache.invalid/x')",
+    "    if hit is not None:",
+    "        found.append('MATCH:' + await hit.text())",
+    "except Exception:",
+    "    pass",
+    "found",
+  ].join("\n");
+  await step("session one starts", async () => expect(await boot(page), "session one start error").toBeNull());
+  const written = await step("session one writes CacheStorage", async () => {
+    const write = await run(page, `
 import js
 written = []
 try:
@@ -172,31 +187,23 @@ except Exception:
     pass
 written
 `);
-  expect(write.status).toBe("ok");
+    expect(write.status).toBe("ok");
+    return lastText(write);
+  });
+  test.info().annotations.push({ type: "note", description: `session one wrote: ${written}` });
   const other = await context.newPage();
-  expect(await boot(other)).toBeNull();
-  const read = await run(other, `
-import js
-found = []
-try:
-    for name in (await js.caches.keys()).to_py():
-        found.append(name)
-except Exception:
-    pass
-found
-`);
-  expect(lastText(read)).toBe("[]");
+  await step("concurrent session two starts", async () => expect(await boot(other), "session two start error").toBeNull());
+  await step("concurrent session two sees no storage from session one", async () => {
+    expect(lastText(await run(other, listCaches)), "LEAK: session two saw session one's CacheStorage").toBe("[]");
+  });
   await other.close();
-  await page.evaluate(() => window.rt.restart());
-  const afterRestart = await run(page, [
-    "import js",
-    "try:",
-    "    names = (await js.caches.keys()).to_py()",
-    "except Exception:",
-    "    names = []",
-    "names",
-  ].join("\n"));
-  expect(lastText(afterRestart)).toBe("[]");
+  await step("session one restarts", async () => {
+    const error = await page.evaluate(() => window.rt.restart().then(() => null, (e) => String(e && e.message || e)));
+    expect(error, "restart error (slot or start failure, not a storage leak)").toBeNull();
+  });
+  await step("restarted session sees no storage from before the restart", async () => {
+    expect(lastText(await run(page, listCaches)), "LEAK: restarted session saw earlier CacheStorage").toBe("[]");
+  });
 });
 
 test("code in the runtime frame cannot read cookies, storage or the parent page, or navigate it", async ({ page }) => {

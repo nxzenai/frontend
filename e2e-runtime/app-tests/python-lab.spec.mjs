@@ -16,7 +16,8 @@ test.beforeEach(async ({ context, request }) => {
   escaped = [];
   await request.get(`${STUB}/__reset`);
   await context.addInitScript((token) => {
-    if (location.origin === "http://127.0.0.1:3101") localStorage.setItem("token", token);
+    // Signed in on every load, unless a test has signed out on purpose.
+    if (location.origin === "http://127.0.0.1:3101" && !localStorage.getItem("e2e_signed_out")) localStorage.setItem("token", token);
   }, TOKEN);
   await context.route((url) => !LOCAL.test(url.href), (route) => { escaped.push(route.request().url()); return route.abort(); });
 });
@@ -228,4 +229,84 @@ test("other AI Studio pages and an idle notebook never download the runtime", as
   const preexisting = escaped.filter((url) => url.startsWith("https://coral-app-8t2db.ondigitalocean.app/api/v1/learning/"));
   if (preexisting.length) test.info().annotations.push({ type: "pre-existing", description: `${preexisting.length} /learn requests to the hard-coded production API were aborted` });
   escaped = escaped.filter((url) => !preexisting.includes(url));
+});
+
+const runtimeFrames = (page) => page.frames().filter((frame) => frame.url().includes("/py-runtime/host.html"));
+const outputText = (page, text) => page.locator("pre").filter({ hasText: text });
+
+test("Run above and Run below run exactly the cells before or after the selected one", async ({ page, request }) => {
+  await seed(request, ['a = 1\nprint("first ran")', 'b = a + 1\nprint("second ran", b)', 'print("third ran", b * 10)']);
+  await openNotebook(page);
+  await page.getByRole("button", { name: "Run above" }).nth(2).click();
+  await expect(outputText(page, "second ran 2")).toBeVisible({ timeout: 120_000 });
+  await expect(outputText(page, "first ran")).toBeVisible();
+  await expect(outputText(page, "third ran")).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear All Outputs" }).click();
+  await page.getByRole("button", { name: "Run below" }).nth(0).click();
+  await expect(outputText(page, "third ran 20")).toBeVisible({ timeout: 120_000 });
+  await expect(outputText(page, "second ran 2")).toBeVisible();
+  await expect(outputText(page, "first ran")).toHaveCount(0);
+  expectNoServerExecution(await serverCalls(request));
+});
+
+test("switching notebooks ends the runtime and carries no variables, outputs or files across", async ({ page, request }) => {
+  await seed(request, {
+    nb1: ['secret_nb1 = "from-nb1"\nprint("nb1 ran")', 'import os\nprint("nb1 files", sorted(os.listdir("/data")))'],
+    nb2: ['import os\nprint("nb2 sees", "secret_nb1" in globals(), sorted(os.listdir("/data")))'],
+  });
+  await openNotebook(page);
+  await page.locator('input[type="file"]').setInputFiles({ name: "private-nb1.csv", mimeType: "text/csv", buffer: Buffer.from("k,v\na,1\n") });
+  await expect(page.getByText("private-nb1.csv").first()).toBeVisible();
+  await page.getByRole("button", { name: "Run All", exact: true }).click();
+  await expect(outputText(page, "nb1 files ['private-nb1.csv']")).toBeVisible({ timeout: 120_000 });
+  expect(runtimeFrames(page)).toHaveLength(1);
+
+  // In-app (client-side) navigation, so the same React tree switches notebooks without a page load.
+  expect(await page.evaluate(() => typeof window.next?.router?.push), "Next router available").toBe("function");
+  await page.evaluate(() => window.next.router.push("/notebooks/nb2"));
+  await expect(page.locator("textarea").first()).toHaveValue(/nb2 sees/);
+  await expect.poll(() => runtimeFrames(page).length, { message: "nb1 runtime ended" }).toBe(0);
+  await expect(outputText(page, "nb1 ran")).toHaveCount(0);
+  await runButtons(page).first().click();
+  await expect(outputText(page, "nb2 sees False []")).toBeVisible({ timeout: 120_000 });
+
+  await page.evaluate(() => window.next.router.push("/notebooks/nb1"));
+  await expect(page.locator("textarea").first()).toHaveValue(/secret_nb1/);
+  await expect.poll(() => runtimeFrames(page).length).toBe(0);
+  await expect(outputText(page, "nb2 sees")).toHaveCount(0);
+  const downloads = (await serverCalls(request)).filter((call) => call.path.includes("/files/"));
+  expect(downloads.every((call) => call.path.startsWith("/api/v1/notebooks/nb1/") && call.authenticated && call.origin === APP), JSON.stringify(downloads)).toBe(true);
+  expectNoServerExecution(await serverCalls(request));
+});
+
+test("signing out in another tab ends the notebook's runtime", async ({ page, context, request }) => {
+  await seed(request, ['print("before sign-out")']);
+  await openNotebook(page);
+  await runButtons(page).first().click();
+  await expect(outputText(page, "before sign-out")).toBeVisible({ timeout: 120_000 });
+  expect(runtimeFrames(page)).toHaveLength(1);
+  const other = await context.newPage();
+  await other.goto(`${APP}/python-lab`);
+  await other.evaluate(() => localStorage.setItem("e2e_signed_out", "1"));
+  await other.getByTitle("Logout").first().click();
+  // Only the URL is checked: Firefox may abort the signing-out tab's load when two redirects race.
+  await expect.poll(() => other.url(), { message: "signing-out tab reaches /login" }).toMatch(/\/login/);
+  await expect.poll(() => page.url(), { message: "notebook tab leaves for /login" }).toMatch(/\/login/);
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  expect(runtimeFrames(page)).toHaveLength(0);
+  expect(await page.evaluate(() => localStorage.getItem("token"))).toBeNull();
+  await expect(page.getByText("before sign-out")).toHaveCount(0);
+  await other.close();
+});
+
+test("another user's notebook is refused and never starts a runtime", async ({ page, request }) => {
+  const runtimeRequests = [];
+  page.on("request", (r) => { if (r.url().includes("/py-runtime/")) runtimeRequests.push(r.url()); });
+  await page.goto(`${APP}/notebooks/nb-other`);
+  await expect(page.getByText(/not found|access/i).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run Cell" })).toHaveCount(0);
+  expect(runtimeRequests).toEqual([]);
+  const calls = (await serverCalls(request)).filter((call) => call.path.startsWith("/api/v1/notebooks/nb-other"));
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.every((call) => call.method === "GET" && !/files\/.+\/download/.test(call.path)), JSON.stringify(calls)).toBe(true);
 });
