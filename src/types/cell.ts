@@ -88,4 +88,7 @@ export interface RuntimeInfo {
   gpu_available: boolean;
   gpu_details: string | null;
   execution_boundary: string;
+  execution_available?: boolean;
+  unavailable_reason?: string | null;
+  unavailable_message?: string | null;
 }

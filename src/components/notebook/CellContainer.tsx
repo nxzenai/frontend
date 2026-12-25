@@ -28,6 +28,7 @@ export default function CellContainer({
     moveCell,
     insertCell,
     executionState,
+    executionAvailable,
   } = useNotebookEditor();
   const state = executionState(cell.id);
 
@@ -100,6 +101,7 @@ export default function CellContainer({
           onInsertAbove={(type) => insertCell(cell.id, "above", type)}
           onInsertBelow={(type) => insertCell(cell.id, "below", type)}
           disabled={state === "running"}
+          runDisabled={!executionAvailable}
         />
       </div>
 

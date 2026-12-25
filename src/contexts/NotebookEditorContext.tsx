@@ -11,6 +11,7 @@ import { flushDraftsBeforeRun } from "@/utils/notebookExecution";
 import { notebookLoadError } from "@/utils/notebookLoadError";
 import { SerializedSaveQueue } from "@/utils/serializedSaveQueue";
 import { selectCellRange } from "@/utils/notebookCommands";
+import { availabilityFromRuntimeInfo, EXECUTION_UNAVAILABLE_MESSAGE, executionErrorMessage, isExecutionDisabledError } from "@/utils/executionAvailability";
 
 export type SaveStatus = "saved" | "saving" | "error";
 type ExecutionState = "idle" | "running" | "succeeded" | "failed";
@@ -26,6 +27,8 @@ interface NotebookEditorContextType {
   saveStatus: SaveStatus;
   error: string | null;
   kernelStatus: string;
+  executionAvailable: boolean;
+  executionMessage: string | null;
   activeCellId: string | null;
   selectedCellId: string | null;
   executionState: (cellId: string) => ExecutionState;
@@ -71,6 +74,8 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
   const [error, setError] = useState<string | null>(null);
   const [kernelStatus, setKernelStatus] = useState("stopped");
+  const [executionAvailable, setExecutionAvailable] = useState(true);
+  const [executionMessage, setExecutionMessage] = useState<string | null>(null);
   const [activeCellId, setActiveCellId] = useState<string | null>(null);
   const [selectedCellId, setSelectedCellId] = useState<string | null>(null);
   const [executionStates, setExecutionStates] = useState<Record<string, ExecutionState>>({});
@@ -82,6 +87,24 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   const executionState = (cellId: string): ExecutionState => executionStates[cellId]
     ?? cells.find((cell) => cell.id === cellId)?.execution_state
     ?? "idle";
+
+  function markExecutionUnavailable(message: string = EXECUTION_UNAVAILABLE_MESSAGE) {
+    setExecutionAvailable(false);
+    setExecutionMessage(message);
+    setKernelStatus("stopped");
+  }
+  /** Turns a failed run/runtime request into state and a user-facing message. */
+  function handleExecutionFailure(cause: unknown, fallback: string) {
+    const status = axios.isAxiosError(cause) ? cause.response?.status : undefined;
+    const data = axios.isAxiosError(cause) ? cause.response?.data : undefined;
+    if (isExecutionDisabledError(status, data)) {
+      markExecutionUnavailable();
+      setError(null);
+      return;
+    }
+    setError(executionErrorMessage(status, data, fallback));
+    setKernelStatus("failed");
+  }
 
   async function loadNotebook(id: string) {
     setLoading(true);
@@ -99,10 +122,12 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
       try {
         const info = await cellService.runtimeInfo(id);
         setRuntimeInfo(info);
-        setKernelStatus(info.status);
-      } catch {
-        setKernelStatus("failed");
-        setError("Notebook loaded, but runtime information is unavailable.");
+        const availability = availabilityFromRuntimeInfo(info);
+        setExecutionAvailable(availability.available);
+        setExecutionMessage(availability.message);
+        setKernelStatus(availability.available ? info.status : "stopped");
+      } catch (cause) {
+        handleExecutionFailure(cause, "Notebook loaded, but runtime information is unavailable.");
       }
     } catch (cause) {
       setNotebook(null);
@@ -172,7 +197,7 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   }
 
   async function executeCell(cellId: string) {
-    if (!notebook) return;
+    if (!notebook || !executionAvailable) return;
     setSaving(true); setError(null); setKernelStatus("busy");
     setExecutionStates((states) => ({ ...states, [cellId]: "running" }));
     try {
@@ -182,28 +207,27 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
       setKernelStatus(status.status);
       setExecutionStates((states) => ({ ...states, [cellId]: "succeeded" }));
       setActiveCellId(cellId); setSelectedCellId(cellId);
-    } catch {
-      setError("Failed to execute cell.");
-      setKernelStatus("failed");
+    } catch (cause) {
+      handleExecutionFailure(cause, "Failed to execute cell.");
       setExecutionStates((states) => ({ ...states, [cellId]: "failed" }));
     } finally { setSaving(false); }
   }
 
   async function runAllCells() {
-    if (!notebook) return;
+    if (!notebook || !executionAvailable) return;
     setSaving(true); setError(null); setKernelStatus("busy");
     const drafts = orderedCells();
     try {
       await flushDraftsBeforeRun(drafts, updateCell, async () => { await cellService.executeAll(notebook.id); });
       await refreshCells();
       setKernelStatus((await cellService.kernelStatus(notebook.id)).status);
-    } catch {
-      setError("Failed to run notebook. Unsaved cells were not executed.");
-      setKernelStatus("failed");
+    } catch (cause) {
+      handleExecutionFailure(cause, "Failed to run notebook. Unsaved cells were not executed.");
     } finally { setSaving(false); }
   }
 
   async function runRange(cellId: string, direction: "above" | "below") {
+    if (!executionAvailable) return;
     const target = selectCellRange(cells, cellId, direction);
     try {
       await flushDraftsBeforeRun(target, updateCell, async () => {
@@ -258,14 +282,14 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   async function runtimeAction(action: () => Promise<void>, status: string, failure: string): Promise<boolean> {
     setSaving(true); setError(null);
     try { await action(); setKernelStatus(status); return true; }
-    catch { setError(failure); setKernelStatus("failed"); return false; }
+    catch (cause) { handleExecutionFailure(cause, failure); return false; }
     finally { setSaving(false); }
   }
   async function restartKernel() {
-    if (notebook) await runtimeAction(() => cellService.restartKernel(notebook.id), "idle", "Unable to restart the runtime.");
+    if (notebook && executionAvailable) await runtimeAction(() => cellService.restartKernel(notebook.id), "idle", "Unable to restart the runtime.");
   }
   async function restartAndRunAll() {
-    if (!notebook) return;
+    if (!notebook || !executionAvailable) return;
     const restarted = await runtimeAction(() => cellService.restartKernel(notebook.id), "idle", "Unable to restart the runtime.");
     if (restarted) await runAllCells();
   }
@@ -331,6 +355,7 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   }, [notebookId]);
 
   useEffect(() => {
+    if (!executionAvailable) return;
     const timer = window.setInterval(() => {
       void cellService.kernelStatus(notebookId).then((runtime) => {
         setKernelStatus(runtime.status);
@@ -339,11 +364,11 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
       }).catch(() => { setKernelStatus("failed"); setError("Kernel status refresh failed."); });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [notebookId]);
+  }, [notebookId, executionAvailable]);
 
   return <NotebookEditorContext.Provider value={{
     notebook, cells, files, runtimeInfo, uploadProgress, loading, saving, saveStatus, error,
-    kernelStatus, activeCellId, selectedCellId, executionState, loadNotebook, refreshCells,
+    kernelStatus, executionAvailable, executionMessage, activeCellId, selectedCellId, executionState, loadNotebook, refreshCells,
     createCodeCell, createMarkdownCell, insertCell, executeCell, runAllCells, runAbove, runBelow,
     deleteCell, duplicateCell, moveCell, restartKernel, restartAndRunAll, interruptKernel,
     shutdownKernel, clearCellOutputs, clearAllOutputs, updateCell, updateNotebookTitle,
