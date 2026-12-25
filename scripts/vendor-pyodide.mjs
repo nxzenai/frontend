@@ -2,7 +2,9 @@
 /**
  * Vendors the pinned Pyodide build for the Python Lab browser runtime.
  *
- *   node scripts/vendor-pyodide.mjs [--cache <dir>] [--offline]
+ *   node scripts/vendor-pyodide.mjs [--cache <dir>] [--offline] [--if-enabled]
+ *
+ * Runs automatically as "prebuild"; with --if-enabled it does nothing unless the runtime flag is on.
  *
  * 1. Downloads the official release tarball named in the manifest (or reuses a cached copy).
  * 2. Refuses to continue unless its SHA-256 matches the manifest.
@@ -22,7 +24,11 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(readFileSync(join(root, "src/lib/pyRuntime/pyodide-manifest.json"), "utf8"));
 const args = process.argv.slice(2);
-const cacheDir = resolve(args.includes("--cache") ? args[args.indexOf("--cache") + 1] : join(root, "..", "vendor-cache"));
+if (args.includes("--if-enabled") && process.env.NEXT_PUBLIC_PYTHON_BROWSER_RUNTIME !== "true") {
+  console.log("vendor-pyodide: browser runtime disabled (NEXT_PUBLIC_PYTHON_BROWSER_RUNTIME != true); skipping");
+  process.exit(0);
+}
+const cacheDir = resolve(args.includes("--cache") ? args[args.indexOf("--cache") + 1] : join(root, ".pyodide-cache"));
 const offline = args.includes("--offline");
 const target = join(root, "public/py-runtime/pyodide", manifest.version);
 const sha256 = (buffer) => createHash("sha256").update(buffer).digest("hex");

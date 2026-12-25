@@ -48,3 +48,4 @@ next-env.d.ts
 /e2e-runtime/.browsers/
 /e2e-runtime/test-results/
 /e2e-runtime/playwright-report/
+/.pyodide-cache/

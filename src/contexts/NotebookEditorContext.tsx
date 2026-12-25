@@ -1,16 +1,19 @@
 "use client";
 
 import axios from "axios";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import cellService from "@/services/cell.service";
 import notebookService from "@/services/notebook.service";
-import type { Cell, NotebookFile, RuntimeInfo } from "@/types/cell";
+import type { Cell, CellOutputValue, NotebookFile, RuntimeInfo } from "@/types/cell";
 import type { Notebook } from "@/types/notebook";
 import { flushDraftsBeforeRun } from "@/utils/notebookExecution";
 import { notebookLoadError } from "@/utils/notebookLoadError";
 import { SerializedSaveQueue } from "@/utils/serializedSaveQueue";
 import { selectCellRange } from "@/utils/notebookCommands";
+import {
+  BROWSER_RUNTIME_NOTICE, NotebookBrowserRuntime, RUNTIME_STARTING_NOTICE, isBrowserRuntimeEnabled, runtimeHostUrl, runtimeStartMessage,
+} from "@/lib/pyRuntime/notebookRuntime";
 import { availabilityFromRuntimeInfo, EXECUTION_UNAVAILABLE_MESSAGE, executionErrorMessage, isExecutionDisabledError } from "@/utils/executionAvailability";
 
 export type SaveStatus = "saved" | "saving" | "error";
@@ -29,6 +32,8 @@ interface NotebookEditorContextType {
   kernelStatus: string;
   executionAvailable: boolean;
   executionMessage: string | null;
+  /** Informational notice for the in-browser runtime (null when it is off). */
+  runtimeNotice: string | null;
   activeCellId: string | null;
   selectedCellId: string | null;
   executionState: (cellId: string) => ExecutionState;
@@ -82,6 +87,68 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   const saveQueue = useRef(new SerializedSaveQueue());
   const saveCount = useRef(0);
   const saveFailed = useRef(false);
+  // In-browser runtime (feature flag, off by default). Outputs live only in this session.
+  const browserMode = isBrowserRuntimeEnabled();
+  const browserRuntime = useRef<NotebookBrowserRuntime | null>(null);
+  const latestSource = useRef<Record<string, string>>({});
+  const [browserOutputs, setBrowserOutputs] = useState<Record<string, { outputs: CellOutputValue[]; execution_count: number | null; execution_duration_ms: number | null }>>({});
+  const [runtimeNotice, setRuntimeNotice] = useState<string | null>(browserMode ? BROWSER_RUNTIME_NOTICE : null);
+
+  function getBrowserRuntime(notebookIdForFiles: string): NotebookBrowserRuntime {
+    if (!browserRuntime.current) {
+      browserRuntime.current = new NotebookBrowserRuntime({
+        // Loaded on first use only, so other pages never download the runtime.
+        create: async () => {
+          const { BrowserPythonRuntime } = await import("@/lib/pyRuntime/bridge");
+          return new BrowserPythonRuntime({ hostUrl: runtimeHostUrl() });
+        },
+        fetchFile: async (file) => (await cellService.downloadFile(notebookIdForFiles, file.id)).arrayBuffer(),
+        onStatus: (status) => {
+          setKernelStatus(status);
+          setRuntimeNotice(status === "starting" ? RUNTIME_STARTING_NOTICE : BROWSER_RUNTIME_NOTICE);
+        },
+      });
+    }
+    return browserRuntime.current;
+  }
+
+  /** Runs one code cell in the browser runtime; resolves true when it completed without error. */
+  async function runInBrowser(cellId: string): Promise<boolean> {
+    if (!notebook) return false;
+    const runtime = getBrowserRuntime(notebook.id);
+    if (runtime.isRunning) return false;
+    const source = latestSource.current[cellId] ?? cells.find((cell) => cell.id === cellId)?.source ?? "";
+    setError(null);
+    setExecutionStates((states) => ({ ...states, [cellId]: "running" }));
+    try {
+      const run = await runtime.run(source, files);
+      if (!run) return false;
+      const ok = run.status === "ok";
+      setBrowserOutputs((current) => ({ ...current, [cellId]: { outputs: run.outputs, execution_count: run.executionCount, execution_duration_ms: run.ms } }));
+      setExecutionStates((states) => ({ ...states, [cellId]: ok ? "succeeded" : "failed" }));
+      setActiveCellId(cellId); setSelectedCellId(cellId);
+      return ok;
+    } catch (cause) {
+      const code = (cause as { code?: string } | null)?.code;
+      setError(runtimeStartMessage(code));
+      setExecutionStates((states) => ({ ...states, [cellId]: "failed" }));
+      return false;
+    }
+  }
+
+  async function runCellsInBrowser(targets: Cell[]) {
+    for (const cell of targets) {
+      if (cell.cell_type !== "code") continue;
+      if (!(await runInBrowser(cell.id))) break;
+    }
+  }
+
+  const displayCells = useMemo(() => (browserMode
+    ? cells.map((cell) => {
+      const local = browserOutputs[cell.id];
+      return local ? { ...cell, ...local } : cell;
+    })
+    : cells), [browserMode, cells, browserOutputs]);
 
   const orderedCells = (items = cells) => [...items].sort((left, right) => left.position - right.position);
   const executionState = (cellId: string): ExecutionState => executionStates[cellId]
@@ -119,6 +186,12 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
       const first = notebookCells[0]?.id ?? null;
       setActiveCellId(first);
       setSelectedCellId(first);
+      if (browserMode) {
+        setExecutionAvailable(true);
+        setExecutionMessage(null);
+        setKernelStatus("stopped");
+        return;
+      }
       try {
         const info = await cellService.runtimeInfo(id);
         setRuntimeInfo(info);
@@ -175,6 +248,7 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
 
   async function updateCell(cellId: string, source: string) {
     if (!notebook) return;
+    latestSource.current[cellId] = source;
     if (saveCount.current === 0) saveFailed.current = false;
     saveCount.current += 1;
     setSaveStatus("saving");
@@ -197,6 +271,7 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   }
 
   async function executeCell(cellId: string) {
+    if (browserMode) { await runInBrowser(cellId); return; }
     if (!notebook || !executionAvailable) return;
     setSaving(true); setError(null); setKernelStatus("busy");
     setExecutionStates((states) => ({ ...states, [cellId]: "running" }));
@@ -214,6 +289,12 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   }
 
   async function runAllCells() {
+    if (browserMode) {
+      const drafts = orderedCells();
+      try { await flushDraftsBeforeRun(drafts, updateCell, () => runCellsInBrowser(drafts)); }
+      catch { setError("Failed to run notebook. Unsaved cells were not executed."); }
+      return;
+    }
     if (!notebook || !executionAvailable) return;
     setSaving(true); setError(null); setKernelStatus("busy");
     const drafts = orderedCells();
@@ -229,6 +310,11 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
   async function runRange(cellId: string, direction: "above" | "below") {
     if (!executionAvailable) return;
     const target = selectCellRange(cells, cellId, direction);
+    if (browserMode) {
+      try { await flushDraftsBeforeRun(target, updateCell, () => runCellsInBrowser(target)); }
+      catch { setError(`Failed to run cells ${direction} the selected cell.`); }
+      return;
+    }
     try {
       await flushDraftsBeforeRun(target, updateCell, async () => {
         for (const cell of target) if (cell.cell_type === "code") await executeCell(cell.id);
@@ -285,26 +371,39 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
     catch (cause) { handleExecutionFailure(cause, failure); return false; }
     finally { setSaving(false); }
   }
+  async function restartBrowserRuntime(): Promise<boolean> {
+    if (!notebook) return false;
+    setError(null);
+    try { await getBrowserRuntime(notebook.id).restart(); return true; }
+    catch (cause) { setError(runtimeStartMessage((cause as { code?: string } | null)?.code)); return false; }
+  }
   async function restartKernel() {
+    if (browserMode) { await restartBrowserRuntime(); return; }
     if (notebook && executionAvailable) await runtimeAction(() => cellService.restartKernel(notebook.id), "idle", "Unable to restart the runtime.");
   }
   async function restartAndRunAll() {
+    if (browserMode) { if (await restartBrowserRuntime()) await runAllCells(); return; }
     if (!notebook || !executionAvailable) return;
     const restarted = await runtimeAction(() => cellService.restartKernel(notebook.id), "idle", "Unable to restart the runtime.");
     if (restarted) await runAllCells();
   }
   async function interruptKernel() {
+    // The browser runtime cannot pause Python, so Stop ends the session; variables are cleared.
+    if (browserMode) { browserRuntime.current?.stop(); return; }
     if (notebook) await runtimeAction(() => cellService.interruptKernel(notebook.id), "idle", "Unable to interrupt the runtime.");
   }
   async function shutdownKernel() {
+    if (browserMode) { browserRuntime.current?.stop(); return; }
     if (notebook) await runtimeAction(() => cellService.shutdownKernel(notebook.id), "stopped", "Unable to shut down the runtime.");
   }
   async function clearCellOutputs(cellId: string) {
     if (!notebook) return;
+    if (browserMode) setBrowserOutputs((current) => ({ ...current, [cellId]: { outputs: [], execution_count: null, execution_duration_ms: null } }));
     await runtimeAction(async () => { await cellService.clearOutputs(notebook.id, cellId); await refreshCells(); }, kernelStatus, "Unable to clear cell output.");
   }
   async function clearAllOutputs() {
     if (!notebook) return;
+    if (browserMode) setBrowserOutputs(Object.fromEntries(cells.map((cell) => [cell.id, { outputs: [], execution_count: null, execution_duration_ms: null }])));
     await runtimeAction(async () => { await cellService.clearAllOutputs(notebook.id); await refreshCells(); }, kernelStatus, "Unable to clear notebook outputs.");
   }
 
@@ -354,8 +453,16 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
     return () => window.clearTimeout(timer);
   }, [notebookId]);
 
+  // End the browser runtime when the notebook closes or the page is left.
   useEffect(() => {
-    if (!executionAvailable) return;
+    if (!browserMode) return undefined;
+    const dispose = () => { browserRuntime.current?.dispose(); browserRuntime.current = null; };
+    window.addEventListener("pagehide", dispose);
+    return () => { window.removeEventListener("pagehide", dispose); dispose(); };
+  }, [browserMode, notebookId]);
+
+  useEffect(() => {
+    if (!executionAvailable || browserMode) return;
     const timer = window.setInterval(() => {
       void cellService.kernelStatus(notebookId).then((runtime) => {
         setKernelStatus(runtime.status);
@@ -364,11 +471,11 @@ export function NotebookEditorProvider({ notebookId, children }: { notebookId: s
       }).catch(() => { setKernelStatus("failed"); setError("Kernel status refresh failed."); });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [notebookId, executionAvailable]);
+  }, [notebookId, executionAvailable, browserMode]);
 
   return <NotebookEditorContext.Provider value={{
-    notebook, cells, files, runtimeInfo, uploadProgress, loading, saving, saveStatus, error,
-    kernelStatus, executionAvailable, executionMessage, activeCellId, selectedCellId, executionState, loadNotebook, refreshCells,
+    notebook, cells: displayCells, files, runtimeInfo, uploadProgress, loading, saving, saveStatus, error,
+    kernelStatus, executionAvailable, executionMessage, runtimeNotice, activeCellId, selectedCellId, executionState, loadNotebook, refreshCells,
     createCodeCell, createMarkdownCell, insertCell, executeCell, runAllCells, runAbove, runBelow,
     deleteCell, duplicateCell, moveCell, restartKernel, restartAndRunAll, interruptKernel,
     shutdownKernel, clearCellOutputs, clearAllOutputs, updateCell, updateNotebookTitle,

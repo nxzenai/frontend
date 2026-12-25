@@ -214,3 +214,21 @@ export function runtimeResponseHeaders(pathname: string, runtimeOrigin: string, 
   }
   return headers;
 }
+
+/**
+ * next.config headers() entries for the Python Lab runtime (/py-runtime/*).
+ * appOriginsValue: this site's public origin(s), comma-separated (PYTHON_RUNTIME_APP_ORIGIN).
+ * Without it no entries are returned, no CSP is sent, and the runtime refuses to start (fail closed).
+ */
+export function pythonRuntimeHeaders(appOriginsValue: string | undefined, runtimeOriginValue?: string) {
+  const appOrigins = (appOriginsValue || "").split(",").map((value) => value.trim()).filter(Boolean);
+  if (appOrigins.length === 0) return [];
+  const runtimeOrigin = runtimeOriginValue || appOrigins[0];
+  const toList = (headers: Record<string, string>) => Object.entries(headers).map(([key, value]) => ({ key, value }));
+  // Later entries override earlier ones for the same header key.
+  return [
+    { source: "/py-runtime/:path*", headers: toList({ ...runtimeResponseHeaders("/py-runtime/asset", runtimeOrigin, appOrigins), "Cache-Control": "no-cache" }) },
+    { source: "/py-runtime/pyodide/:version/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+    { source: "/py-runtime/host.html", headers: toList(runtimeResponseHeaders("/py-runtime/host.html", runtimeOrigin, appOrigins)) },
+  ];
+}

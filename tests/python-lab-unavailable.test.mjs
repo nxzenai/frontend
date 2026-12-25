@@ -54,7 +54,12 @@ test("gateway errors map to a friendly message, never raw server text", () => {
 });
 
 test("editor context guards every run path and keeps editing paths unguarded", () => {
-  const source = readFileSync(new URL("../src/contexts/NotebookEditorContext.tsx", import.meta.url), "utf8");
+  const full = readFileSync(new URL("../src/contexts/NotebookEditorContext.tsx", import.meta.url), "utf8");
+  // Browser-runtime branches (feature flag, never call the server) come first; strip them and check
+  // that every server execution path keeps its availability guard.
+  const source = full
+    .replace(/\n\s+if \(browserMode\) \{\n[\s\S]*?\n\s+return;\n\s+\}/g, "")
+    .replace(/\n\s+if \(browserMode\) \{[^\n]*\}/g, "");
   assert.match(source, /async function executeCell\(cellId: string\) \{\n\s+if \(!notebook \|\| !executionAvailable\) return;/);
   assert.match(source, /async function runAllCells\(\) \{\n\s+if \(!notebook \|\| !executionAvailable\) return;/);
   assert.match(source, /async function runRange[^\n]*\n\s+if \(!executionAvailable\) return;/);
